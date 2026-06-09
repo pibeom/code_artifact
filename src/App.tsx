@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Play, Pause, Mic, RotateCcw, Volume2, Info, Ear } from "lucide-react";
 
 // --- 한글 처리 및 간이 G2P(발음 변환) 로직 ---
@@ -451,7 +451,7 @@ export default function App() {
   const [isRecording, setIsRecording] = useState(false);
 
   const canvasRef = useRef(null);
-  const requestRef = useRef();
+  const requestRef = useRef<number | null>(null);
 
   const stateRef = useRef({
     syllables: [],
@@ -475,7 +475,8 @@ export default function App() {
     }
 
     const SpeechRecognition =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
+      (window as any).SpeechRecognition ||
+      (window as any).webkitSpeechRecognition;
     const recognition = new SpeechRecognition();
     recognition.lang = "ko-KR";
     recognition.interimResults = false;
@@ -508,399 +509,400 @@ export default function App() {
     resetSimulation();
   }, [resetSimulation]);
 
-  const animate = useCallback(
-    (time) => {
-      const state = stateRef.current;
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext("2d");
-      const cw = canvas.width;
-      const ch = canvas.height;
+  const animate = useCallback(() => {
+    const state = stateRef.current;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const cw = canvas.width;
+    const ch = canvas.height;
 
-      // --- 애니메이션 타이밍 업데이트 ---
-      if (isPlaying && state.syllables.length > 0) {
-        const deltaTime = 16 * playbackSpeed;
-        state.timeInPhase += deltaTime;
+    // --- 애니메이션 타이밍 업데이트 ---
+    if (isPlaying && state.syllables.length > 0) {
+      const deltaTime = 16 * playbackSpeed;
+      state.timeInPhase += deltaTime;
 
-        const currentSyl = state.syllables[state.sylIndex];
-        const phaseDuration = 400; // 음소당 시간
+      const currentSyl = state.syllables[state.sylIndex];
+      const phaseDuration = 400; // 음소당 시간
 
-        if (currentSyl && currentSyl.isHangul) {
-          if (state.phase === 0) {
-            state.targetArtic = targets[currentSyl.cho] || defaultTarget;
-            setCurrentPhoneme(currentSyl.cho);
-          } else if (state.phase === 1) {
-            state.targetArtic = targets[currentSyl.jung] || defaultTarget;
-            setCurrentPhoneme(currentSyl.jung);
-          } else if (state.phase === 2) {
-            if (currentSyl.jong) {
-              state.targetArtic = targets[currentSyl.jong] || defaultTarget;
-              setCurrentPhoneme(currentSyl.jong);
-            } else {
-              state.timeInPhase += deltaTime * 2; // 종성 없으면 스킵 가속
-            }
+      if (currentSyl && currentSyl.isHangul) {
+        if (state.phase === 0) {
+          state.targetArtic = targets[currentSyl.cho] || defaultTarget;
+          setCurrentPhoneme(currentSyl.cho);
+        } else if (state.phase === 1) {
+          state.targetArtic = targets[currentSyl.jung] || defaultTarget;
+          setCurrentPhoneme(currentSyl.jung);
+        } else if (state.phase === 2) {
+          if (currentSyl.jong) {
+            state.targetArtic = targets[currentSyl.jong] || defaultTarget;
+            setCurrentPhoneme(currentSyl.jong);
           } else {
-            state.targetArtic = defaultTarget;
-            setCurrentPhoneme("-");
+            state.timeInPhase += deltaTime * 2; // 종성 없으면 스킵 가속
           }
         } else {
           state.targetArtic = defaultTarget;
-          setCurrentPhoneme(" ");
+          setCurrentPhoneme("-");
         }
+      } else {
+        state.targetArtic = defaultTarget;
+        setCurrentPhoneme(" ");
+      }
 
-        if (state.timeInPhase > phaseDuration) {
-          state.timeInPhase = 0;
-          state.phase++;
-          if (state.phase > 3) {
-            state.phase = 0;
-            state.sylIndex++;
-            setCurrentSyllableIndex(state.sylIndex);
-            if (state.sylIndex >= state.syllables.length) {
-              setIsPlaying(false);
-              state.sylIndex = 0;
-              state.currentArtic = { ...defaultTarget };
-            }
+      if (state.timeInPhase > phaseDuration) {
+        state.timeInPhase = 0;
+        state.phase++;
+        if (state.phase > 3) {
+          state.phase = 0;
+          state.sylIndex++;
+          setCurrentSyllableIndex(state.sylIndex);
+          if (state.sylIndex >= state.syllables.length) {
+            setIsPlaying(false);
+            state.sylIndex = 0;
+            state.currentArtic = { ...defaultTarget };
           }
-        }
-
-        // 부드러운 이동 (Interpolation)
-        const interpRate = 0.15 * playbackSpeed;
-        for (const key in state.currentArtic) {
-          state.currentArtic[key] +=
-            (state.targetArtic[key] - state.currentArtic[key]) * interpRate;
-        }
-      } else if (!isPlaying) {
-        for (const key in state.currentArtic) {
-          state.currentArtic[key] +=
-            (defaultTarget[key] - state.currentArtic[key]) * 0.1;
         }
       }
 
-      const a = state.currentArtic;
+      // 부드러운 이동 (Interpolation)
+      const interpRate = 0.15 * playbackSpeed;
+      for (const key in state.currentArtic) {
+        state.currentArtic[key] +=
+          (state.targetArtic[key] - state.currentArtic[key]) * interpRate;
+      }
+    } else if (!isPlaying) {
+      for (const key in state.currentArtic) {
+        state.currentArtic[key] +=
+          (defaultTarget[key] - state.currentArtic[key]) * 0.1;
+      }
+    }
 
-      // --- 렌더링 시작 ---
-      ctx.clearRect(0, 0, cw, ch);
-      ctx.fillStyle = "#0f172a"; // 배경
-      ctx.fillRect(0, 0, cw, ch);
+    const a = state.currentArtic;
 
-      const cx = cw / 2;
-      const cy = ch / 2;
-      const scale = Math.min(cw, ch) / 380;
+    // --- 렌더링 시작 ---
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.fillStyle = "#0f172a"; // 배경
+    ctx.fillRect(0, 0, cw, ch);
 
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.scale(scale, scale);
+    const cx = cw / 2;
+    const cy = ch / 2;
+    const scale = Math.min(cw, ch) / 380;
 
-      // 1. 공기역학(CFD) 파티클 시스템
-      if (
-        Math.random() < 0.8 * playbackSpeed &&
-        (isPlaying || state.particles.length > 0)
-      ) {
-        state.particles.push({
-          x: -20 + Math.random() * 40,
-          y: 180,
-          vy: -2 - Math.random() * 2,
-          vx: 0,
-          life: 1.0,
-          isVocalized: a.vocalFolds > 0.5,
-        });
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+
+    // 1. 공기역학(CFD) 파티클 시스템
+    if (
+      Math.random() < 0.8 * playbackSpeed &&
+      (isPlaying || state.particles.length > 0)
+    ) {
+      state.particles.push({
+        x: -20 + Math.random() * 40,
+        y: 180,
+        vy: -2 - Math.random() * 2,
+        vx: 0,
+        life: 1.0,
+        isVocalized: a.vocalFolds > 0.5,
+      });
+    }
+
+    const isLipClosed = a.lipClosure > 0.8;
+    const isTipClosed = a.tongueTip > 0.85;
+    const isBackClosed = a.tongueBodyY > 0.85 && a.tongueBodyX < 0.2;
+    const isVelumClosed = a.velum > 0.5;
+
+    ctx.globalCompositeOperation = "screen";
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.life -= 0.01 * playbackSpeed;
+
+      if (p.y < 120 && p.y > 100 && a.vocalFolds > 0.2) {
+        p.vx += Math.sin(p.y * 0.5) * 1.5;
+        p.isVocalized = true;
       }
 
-      const isLipClosed = a.lipClosure > 0.8;
-      const isTipClosed = a.tongueTip > 0.85;
-      const isBackClosed = a.tongueBodyY > 0.85 && a.tongueBodyX < 0.2;
-      const isVelumClosed = a.velum > 0.5;
-
-      ctx.globalCompositeOperation = "screen";
-      for (let i = state.particles.length - 1; i >= 0; i--) {
-        const p = state.particles[i];
-        p.x += p.vx;
-        p.y += p.vy;
-        p.life -= 0.01 * playbackSpeed;
-
-        if (p.y < 120 && p.y > 100 && a.vocalFolds > 0.2) {
-          p.vx += Math.sin(p.y * 0.5) * 1.5;
-          p.isVocalized = true;
+      if (p.y < -20 && p.x > -40 && p.x < 0) {
+        if (isVelumClosed) {
+          p.vx += 1.5;
+          p.vy += 0.5;
+        } else {
+          if (Math.random() > 0.5)
+            p.vy -= 1; // 비강
+          else p.vx += 1; // 구강
         }
-
-        if (p.y < -20 && p.x > -40 && p.x < 0) {
-          if (isVelumClosed) {
-            p.vx += 1.5;
-            p.vy += 0.5;
-          } else {
-            if (Math.random() > 0.5)
-              p.vy -= 1; // 비강
-            else p.vx += 1; // 구강
-          }
-        }
-
-        if (p.x > 0 && p.y > -50 && p.y < 50) {
-          p.vy = Math.sin(p.x * 0.05) * -1;
-          if (isBackClosed && p.x < 20) {
-            p.vx *= 0.5;
-            p.vy *= 0.5;
-            p.life -= 0.02;
-          } else if (isTipClosed && p.x > 40 && p.x < 70) {
-            p.vx *= 0.5;
-            p.vy *= 0.5;
-            p.life -= 0.02;
-          } else if (isLipClosed && p.x > 80) {
-            p.vx *= 0.2;
-            p.vy *= 0.2;
-            p.life -= 0.05;
-          } else {
-            p.vx = 3;
-            if (a.jaw < 0.3 && a.tongueTip > 0.5) p.vx += 2; // 마찰 가속
-          }
-        }
-
-        if (p.x > 120) {
-          p.vx *= 1.05;
-          p.vy += -0.5 + Math.random();
-        }
-
-        if (p.life <= 0 || p.x > 200 || p.y < -150) {
-          state.particles.splice(i, 1);
-          continue;
-        }
-
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 2 + p.life * 2, 0, Math.PI * 2);
-
-        let r = 0,
-          g = 150,
-          b = 255;
-        if (p.isVocalized) {
-          r = 255;
-          g = 50 + p.life * 100;
-          b = 50;
-        } else if (Math.sqrt(p.vx * p.vx + p.vy * p.vy) > 4) {
-          r = 255;
-          g = 255;
-          b = 0;
-        }
-        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${p.life * 0.6})`;
-        ctx.fill();
       }
-      ctx.globalCompositeOperation = "source-over";
 
-      // --- 해부학적 구조 렌더링 함수 ---
-      const drawFilledPath = (points, fillColor, strokeColor = null) => {
-        ctx.beginPath();
-        ctx.moveTo(points[0].x, points[0].y);
-        for (let i = 1; i < points.length; i++) {
-          if (points[i].cp1x !== undefined)
-            ctx.bezierCurveTo(
-              points[i].cp1x,
-              points[i].cp1y,
-              points[i].cp2x,
-              points[i].cp2y,
-              points[i].x,
-              points[i].y,
-            );
-          else if (points[i].qcx !== undefined)
-            ctx.quadraticCurveTo(
-              points[i].qcx,
-              points[i].qcy,
-              points[i].x,
-              points[i].y,
-            );
-          else ctx.lineTo(points[i].x, points[i].y);
+      if (p.x > 0 && p.y > -50 && p.y < 50) {
+        p.vy = Math.sin(p.x * 0.05) * -1;
+        if (isBackClosed && p.x < 20) {
+          p.vx *= 0.5;
+          p.vy *= 0.5;
+          p.life -= 0.02;
+        } else if (isTipClosed && p.x > 40 && p.x < 70) {
+          p.vx *= 0.5;
+          p.vy *= 0.5;
+          p.life -= 0.02;
+        } else if (isLipClosed && p.x > 80) {
+          p.vx *= 0.2;
+          p.vy *= 0.2;
+          p.life -= 0.05;
+        } else {
+          p.vx = 3;
+          if (a.jaw < 0.3 && a.tongueTip > 0.5) p.vx += 2; // 마찰 가속
         }
-        if (fillColor) {
-          ctx.fillStyle = fillColor;
-          ctx.fill();
-        }
-        if (strokeColor) {
-          ctx.strokeStyle = strokeColor;
-          ctx.lineWidth = 2;
-          ctx.lineJoin = "round";
-          ctx.stroke();
-        }
-      };
+      }
 
-      // 색상 정의
-      const skinColor = "#e4c4bc"; // 머리/턱 바탕
-      const hardColor = "#cbd5e1"; // 뼈/연골/치아
-      const lipColor = "#b55858"; // 입술
-      const velumColor = "#e2b3b3"; // 연구개
+      if (p.x > 120) {
+        p.vx *= 1.05;
+        p.vy += -0.5 + Math.random();
+      }
 
-      // 1. 머리 고정 부위 (윗입술, 경구개)
-      const upperLipX = 90 + a.lipRounding * 12;
-      const upperLipY = 10;
-
-      // 경구개 및 이마 구조
-      const hardPalate = [
-        { x: 10, y: -25 }, // 입천장 뒤쪽
-        { x: 30, y: -30, cp1x: 15, cp1y: -28, cp2x: 20, cp2y: -30 },
-        { x: 50, y: -20, cp1x: 40, cp1y: -30, cp2x: 45, cp2y: -25 }, // 치조(Alveolar)
-        { x: 65, y: -15, qcx: 55, qcy: -15 }, // 윗몸
-        { x: 75, y: -15 }, // 입술 안쪽으로
-        { x: upperLipX, y: upperLipY, cp1x: 75, cp1y: -5, cp2x: 85, cp2y: 5 }, // 윗입술 안->밖 (둥글게)
-        { x: 95, y: -15, qcx: upperLipX + 5, qcy: -5 }, // 인중
-        { x: 105, y: -40, cp1x: 90, cp1y: -25, cp2x: 110, cp2y: -30 }, // 코
-        { x: 100, y: -100, qcx: 100, qcy: -80 },
-        { x: -60, y: -100 }, // 화면 밖
-        { x: -60, y: -25 },
-      ];
-      drawFilledPath(hardPalate, skinColor);
-
-      // 윗입술 강조 채색
-      const upperLipShape = [
-        { x: 65, y: -15 },
-        { x: upperLipX, y: upperLipY, qcx: 75, qcy: -5 },
-        { x: 95, y: -15, qcx: upperLipX + 5, qcy: -5 },
-        { x: 80, y: -20, qcx: 85, qcy: -20 },
-      ];
-      drawFilledPath(upperLipShape, lipColor);
-
-      // [신규] 윗니(Teeth) 추가
-      ctx.fillStyle = hardColor;
-      ctx.fillRect(52, -20, 8, 12);
-      ctx.strokeStyle = "#94a3b8";
-      ctx.strokeRect(52, -20, 8, 12);
-
-      // 연구개 (Velum)
-      const velumTipX = -10 - (1 - a.velum) * 15;
-      const velumTipY = -15 + (1 - a.velum) * 20;
-      const velum = [
-        { x: 10, y: -25 },
-        { x: 15, y: -15 },
-        { x: velumTipX, y: velumTipY, qcx: 5, qcy: -15 },
-        { x: 0, y: -25, qcx: -5, qcy: -25 },
-      ];
-      drawFilledPath(velum, velumColor);
-
-      // 인두 벽
-      drawFilledPath(
-        [
-          { x: -35, y: -80 },
-          { x: -30, y: -40 },
-          { x: -35, y: 10, qcx: -30, qcy: -10 },
-          { x: -30, y: 60 },
-          { x: -30, y: 150 },
-        ],
-        null,
-        skinColor,
-      );
-
-      // 2. 턱 & 아랫입술 (동적)
-      const jawDrop = a.jaw * 40;
-      const lowerLipX = 90 + a.lipRounding * 12 - a.lipClosure * 15;
-      const lowerLipY = 30 + jawDrop - a.lipClosure * 20;
-
-      const jawShape = [
-        { x: 55, y: 40 + jawDrop }, // 혀 아래 바닥
-        { x: 70, y: 20 + jawDrop }, // 잇몸 안쪽
-        { x: 75, y: 25 + jawDrop }, // 입술 안
-        { x: lowerLipX, y: lowerLipY, qcx: 80, qcy: 28 + jawDrop }, // 아랫입술 안->밖
-        { x: 90, y: 55 + jawDrop, qcx: lowerLipX - 5, qcy: 40 + jawDrop }, // 턱선 시작
-        { x: 95, y: 70 + jawDrop, qcx: 95, qcy: 60 + jawDrop }, // 턱 끝
-        {
-          x: 60,
-          y: 90 + jawDrop,
-          cp1x: 80,
-          cp1y: 90 + jawDrop,
-          cp2x: 70,
-          cp2y: 95 + jawDrop,
-        }, // 턱 아래
-        { x: 20, y: 100 + jawDrop / 2, qcx: 30, qcy: 90 + jawDrop },
-        { x: 20, y: 150 },
-        { x: -60, y: 150 },
-        { x: -60, y: 40 + jawDrop }, // 화면 밖 채우기
-      ];
-      drawFilledPath(jawShape, skinColor);
-
-      // 아랫입술 강조 채색
-      const lowerLipShape = [
-        { x: 70, y: 20 + jawDrop },
-        { x: lowerLipX, y: lowerLipY, qcx: 80, qcy: 28 + jawDrop },
-        { x: 90, y: 55 + jawDrop, qcx: lowerLipX - 5, qcy: 40 + jawDrop },
-        { x: 80, y: 45 + jawDrop, qcx: 80, qcy: 50 + jawDrop },
-      ];
-      drawFilledPath(lowerLipShape, lipColor);
-
-      // [신규] 아랫니(Teeth) 추가
-      ctx.fillStyle = hardColor;
-      ctx.fillRect(56, 15 + jawDrop, 8, -12);
-      ctx.strokeStyle = "#94a3b8";
-      ctx.strokeRect(56, 15 + jawDrop, 8, -12);
-
-      // 3. 혀 (Tongue) - 윤곽선과 입체감 강화
-      const tbX = -20 + a.tongueBodyX * 50;
-      const tbY = 40 - a.tongueBodyY * 40 + jawDrop * 0.5;
-
-      // 혀 끝 계산 (치조 접근/부착 시뮬레이션)
-      const tipX = 50 + tbX * 0.4 + a.tongueTip * 15;
-      const tipY = 25 + jawDrop * 0.8 - a.tongueTip * 45;
-
-      const tongueShape = [
-        { x: 55, y: 40 + jawDrop }, // 턱 바닥 고정
-        // 혀 끝 (세밀화)
-        {
-          x: tipX,
-          y: tipY,
-          cp1x: 60,
-          cp1y: 35 + jawDrop,
-          cp2x: tipX,
-          cp2y: tipY + 8,
-        },
-        // 혀 몸통 상단
-        {
-          x: tbX,
-          y: tbY,
-          cp1x: tipX - 12,
-          cp1y: tipY - 5,
-          cp2x: tbX + 20,
-          cp2y: tbY,
-        },
-        // 혀 뿌리
-        { x: -15, y: 40 + jawDrop * 0.2, qcx: tbX - 25, qcy: tbY + 15 },
-        // 후두개 근처
-        { x: -5, y: 80 + jawDrop * 0.2, qcx: -20, qcy: 60 },
-        { x: 20, y: 100 + jawDrop / 2, qcx: 5, qcy: 90 },
-      ];
-
-      // 혀 채우기 (명확한 구분을 위해 붉은 계열)
-      drawFilledPath(tongueShape, "#e15b64", "#7f1d1d"); // 안쪽 진한 분홍, 외곽선 어두운 붉은색
-
-      // 4. 성대
-      const vfVibration =
-        a.vocalFolds > 0.5 && isPlaying ? Math.sin(Date.now() / 20) * 3 : 0;
+      if (p.life <= 0 || p.x > 200 || p.y < -150) {
+        state.particles.splice(i, 1);
+        continue;
+      }
 
       ctx.beginPath();
-      ctx.moveTo(-10, 100);
-      ctx.lineTo(-20, 120);
-      ctx.lineTo(-20, 150);
-      ctx.moveTo(-30, 60);
-      ctx.lineTo(-30, 150);
-      ctx.strokeStyle = "#475569";
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      ctx.arc(p.x, p.y, 2 + p.life * 2, 0, Math.PI * 2);
 
+      let r = 0,
+        g = 150,
+        b = 255;
+      if (p.isVocalized) {
+        r = 255;
+        g = 50 + p.life * 100;
+        b = 50;
+      } else if (Math.sqrt(p.vx * p.vx + p.vy * p.vy) > 4) {
+        r = 255;
+        g = 255;
+        b = 0;
+      }
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${p.life * 0.6})`;
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = "source-over";
+
+    // --- 해부학적 구조 렌더링 함수 ---
+    const drawFilledPath = (points, fillColor, strokeColor = null) => {
       ctx.beginPath();
-      ctx.moveTo(-25, 110);
-      ctx.lineTo(-15 + vfVibration, 110);
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = a.vocalFolds > 0.5 ? "#fbbf24" : "#94a3b8";
-      ctx.stroke();
-
-      if (a.vocalFolds > 0.5 && isPlaying) {
-        ctx.beginPath();
-        ctx.arc(-20, 110, 8 + Math.random() * 5, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(251, 191, 36, 0.4)";
+      ctx.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i++) {
+        if (points[i].cp1x !== undefined)
+          ctx.bezierCurveTo(
+            points[i].cp1x,
+            points[i].cp1y,
+            points[i].cp2x,
+            points[i].cp2y,
+            points[i].x,
+            points[i].y,
+          );
+        else if (points[i].qcx !== undefined)
+          ctx.quadraticCurveTo(
+            points[i].qcx,
+            points[i].qcy,
+            points[i].x,
+            points[i].y,
+          );
+        else ctx.lineTo(points[i].x, points[i].y);
+      }
+      if (fillColor) {
+        ctx.fillStyle = fillColor;
         ctx.fill();
       }
+      if (strokeColor) {
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = 2;
+        ctx.lineJoin = "round";
+        ctx.stroke();
+      }
+    };
 
-      ctx.restore();
-      requestRef.current = requestAnimationFrame(animate);
-    },
-    [isPlaying, playbackSpeed],
-  );
+    // 색상 정의
+    const skinColor = "#e4c4bc"; // 머리/턱 바탕
+    const hardColor = "#cbd5e1"; // 뼈/연골/치아
+    const lipColor = "#b55858"; // 입술
+    const velumColor = "#e2b3b3"; // 연구개
+
+    // 1. 머리 고정 부위 (윗입술, 경구개)
+    const upperLipX = 90 + a.lipRounding * 12;
+    const upperLipY = 10;
+
+    // 경구개 및 이마 구조
+    const hardPalate = [
+      { x: 10, y: -25 }, // 입천장 뒤쪽
+      { x: 30, y: -30, cp1x: 15, cp1y: -28, cp2x: 20, cp2y: -30 },
+      { x: 50, y: -20, cp1x: 40, cp1y: -30, cp2x: 45, cp2y: -25 }, // 치조(Alveolar)
+      { x: 65, y: -15, qcx: 55, qcy: -15 }, // 윗몸
+      { x: 75, y: -15 }, // 입술 안쪽으로
+      { x: upperLipX, y: upperLipY, cp1x: 75, cp1y: -5, cp2x: 85, cp2y: 5 }, // 윗입술 안->밖 (둥글게)
+      { x: 95, y: -15, qcx: upperLipX + 5, qcy: -5 }, // 인중
+      { x: 105, y: -40, cp1x: 90, cp1y: -25, cp2x: 110, cp2y: -30 }, // 코
+      { x: 100, y: -100, qcx: 100, qcy: -80 },
+      { x: -60, y: -100 }, // 화면 밖
+      { x: -60, y: -25 },
+    ];
+    drawFilledPath(hardPalate, skinColor);
+
+    // 윗입술 강조 채색
+    const upperLipShape = [
+      { x: 65, y: -15 },
+      { x: upperLipX, y: upperLipY, qcx: 75, qcy: -5 },
+      { x: 95, y: -15, qcx: upperLipX + 5, qcy: -5 },
+      { x: 80, y: -20, qcx: 85, qcy: -20 },
+    ];
+    drawFilledPath(upperLipShape, lipColor);
+
+    // [신규] 윗니(Teeth) 추가
+    ctx.fillStyle = hardColor;
+    ctx.fillRect(52, -20, 8, 12);
+    ctx.strokeStyle = "#94a3b8";
+    ctx.strokeRect(52, -20, 8, 12);
+
+    // 연구개 (Velum)
+    const velumTipX = -10 - (1 - a.velum) * 15;
+    const velumTipY = -15 + (1 - a.velum) * 20;
+    const velum = [
+      { x: 10, y: -25 },
+      { x: 15, y: -15 },
+      { x: velumTipX, y: velumTipY, qcx: 5, qcy: -15 },
+      { x: 0, y: -25, qcx: -5, qcy: -25 },
+    ];
+    drawFilledPath(velum, velumColor);
+
+    // 인두 벽
+    drawFilledPath(
+      [
+        { x: -35, y: -80 },
+        { x: -30, y: -40 },
+        { x: -35, y: 10, qcx: -30, qcy: -10 },
+        { x: -30, y: 60 },
+        { x: -30, y: 150 },
+      ],
+      null,
+      skinColor,
+    );
+
+    // 2. 턱 & 아랫입술 (동적)
+    const jawDrop = a.jaw * 40;
+    const lowerLipX = 90 + a.lipRounding * 12 - a.lipClosure * 15;
+    const lowerLipY = 30 + jawDrop - a.lipClosure * 20;
+
+    const jawShape = [
+      { x: 55, y: 40 + jawDrop }, // 혀 아래 바닥
+      { x: 70, y: 20 + jawDrop }, // 잇몸 안쪽
+      { x: 75, y: 25 + jawDrop }, // 입술 안
+      { x: lowerLipX, y: lowerLipY, qcx: 80, qcy: 28 + jawDrop }, // 아랫입술 안->밖
+      { x: 90, y: 55 + jawDrop, qcx: lowerLipX - 5, qcy: 40 + jawDrop }, // 턱선 시작
+      { x: 95, y: 70 + jawDrop, qcx: 95, qcy: 60 + jawDrop }, // 턱 끝
+      {
+        x: 60,
+        y: 90 + jawDrop,
+        cp1x: 80,
+        cp1y: 90 + jawDrop,
+        cp2x: 70,
+        cp2y: 95 + jawDrop,
+      }, // 턱 아래
+      { x: 20, y: 100 + jawDrop / 2, qcx: 30, qcy: 90 + jawDrop },
+      { x: 20, y: 150 },
+      { x: -60, y: 150 },
+      { x: -60, y: 40 + jawDrop }, // 화면 밖 채우기
+    ];
+    drawFilledPath(jawShape, skinColor);
+
+    // 아랫입술 강조 채색
+    const lowerLipShape = [
+      { x: 70, y: 20 + jawDrop },
+      { x: lowerLipX, y: lowerLipY, qcx: 80, qcy: 28 + jawDrop },
+      { x: 90, y: 55 + jawDrop, qcx: lowerLipX - 5, qcy: 40 + jawDrop },
+      { x: 80, y: 45 + jawDrop, qcx: 80, qcy: 50 + jawDrop },
+    ];
+    drawFilledPath(lowerLipShape, lipColor);
+
+    // [신규] 아랫니(Teeth) 추가
+    ctx.fillStyle = hardColor;
+    ctx.fillRect(56, 15 + jawDrop, 8, -12);
+    ctx.strokeStyle = "#94a3b8";
+    ctx.strokeRect(56, 15 + jawDrop, 8, -12);
+
+    // 3. 혀 (Tongue) - 윤곽선과 입체감 강화
+    const tbX = -20 + a.tongueBodyX * 50;
+    const tbY = 40 - a.tongueBodyY * 40 + jawDrop * 0.5;
+
+    // 혀 끝 계산 (치조 접근/부착 시뮬레이션)
+    const tipX = 50 + tbX * 0.4 + a.tongueTip * 15;
+    const tipY = 25 + jawDrop * 0.8 - a.tongueTip * 45;
+
+    const tongueShape = [
+      { x: 55, y: 40 + jawDrop }, // 턱 바닥 고정
+      // 혀 끝 (세밀화)
+      {
+        x: tipX,
+        y: tipY,
+        cp1x: 60,
+        cp1y: 35 + jawDrop,
+        cp2x: tipX,
+        cp2y: tipY + 8,
+      },
+      // 혀 몸통 상단
+      {
+        x: tbX,
+        y: tbY,
+        cp1x: tipX - 12,
+        cp1y: tipY - 5,
+        cp2x: tbX + 20,
+        cp2y: tbY,
+      },
+      // 혀 뿌리
+      { x: -15, y: 40 + jawDrop * 0.2, qcx: tbX - 25, qcy: tbY + 15 },
+      // 후두개 근처
+      { x: -5, y: 80 + jawDrop * 0.2, qcx: -20, qcy: 60 },
+      { x: 20, y: 100 + jawDrop / 2, qcx: 5, qcy: 90 },
+    ];
+
+    // 혀 채우기 (명확한 구분을 위해 붉은 계열)
+    drawFilledPath(tongueShape, "#e15b64", "#7f1d1d"); // 안쪽 진한 분홍, 외곽선 어두운 붉은색
+
+    // 4. 성대
+    const vfVibration =
+      a.vocalFolds > 0.5 && isPlaying ? Math.sin(Date.now() / 20) * 3 : 0;
+
+    ctx.beginPath();
+    ctx.moveTo(-10, 100);
+    ctx.lineTo(-20, 120);
+    ctx.lineTo(-20, 150);
+    ctx.moveTo(-30, 60);
+    ctx.lineTo(-30, 150);
+    ctx.strokeStyle = "#475569";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(-25, 110);
+    ctx.lineTo(-15 + vfVibration, 110);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = a.vocalFolds > 0.5 ? "#fbbf24" : "#94a3b8";
+    ctx.stroke();
+
+    if (a.vocalFolds > 0.5 && isPlaying) {
+      ctx.beginPath();
+      ctx.arc(-20, 110, 8 + Math.random() * 5, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(251, 191, 36, 0.4)";
+      ctx.fill();
+    }
+
+    ctx.restore();
+    requestRef.current = requestAnimationFrame(animate);
+  }, [isPlaying, playbackSpeed]);
 
   useEffect(() => {
     requestRef.current = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(requestRef.current);
+    return () => {
+      if (requestRef.current !== null) {
+        cancelAnimationFrame(requestRef.current);
+      }
+    };
   }, [animate]);
 
   const togglePlay = () => {
